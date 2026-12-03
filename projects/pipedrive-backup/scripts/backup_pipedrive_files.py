@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import random
 import sys
 import time
 from datetime import datetime, timezone
@@ -137,7 +138,8 @@ def pd_get(url, params=None):
             if STATS["remaining"] is not None and STATS["remaining"] < CFG["floor"]:
                 raise Stop(f"HTTP {r.status_code}, daily budget {STATS['remaining']} under the floor")
             if attempt < 7:
-                time.sleep(min(max(wait_secs(r.headers, attempt), 0), 120) + 1)
+                # jitter: 40 workers refused together must not all come back in the same instant
+                time.sleep(min(max(wait_secs(r.headers, attempt), 0), 120) + 1 + random.random() * 4)
                 continue
         if r.status_code == 429:
             raise Stop("HTTP 429 after every retry, treated as under the floor")

@@ -52,7 +52,7 @@ jobs:
           grep -ohE "^[0-9-]+ [0-9:]+ [a-z]+ attempt [0-9]+ exit [0-9]+|DAY DONE at [a-z]+|CHAIN STOPPED at [a-z]+|CHAIN DONE" logs/chain.out 2>/dev/null | tail -n 30
           for f in logs/chain_*.out; do
             echo "== $(basename "$f")"
-            grep -oE "[0-9]+/[0-9]+ last|'stored': [0-9]+, 'gone': [0-9]+, 'failed': [0-9]+|budget [0-9]+|budget left [0-9]+|STOPPED: [A-Za-z ]+|under the floor|database [0-9]+ MB|REHEARSE|ROLLED BACK|self-test [a-z]+|Error\b" "$f" | tail -n 8
+            grep -oE "[0-9]+/[0-9]+ last|'stored': [0-9]+, 'gone': [0-9]+, 'failed': [0-9]+|budget [0-9]+|budget left [0-9]+|STOPPED: [A-Za-z0-9 ,:()]+|under the floor|database [0-9]+ MB|REHEARSE|ROLLED BACK|self-test [a-z]+|Error\b" "$f" | tail -n 8
           done
           echo "exit code $code"
           if [ $code -eq 124 ]; then echo "time limit reached; the next run goes on from here"; exit 0; fi
