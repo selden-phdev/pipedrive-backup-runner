@@ -3,9 +3,9 @@
 name: backup
 on:
   schedule:
-    # Every 2 hours (05:20 UTC = 21:20 Pacific standard time, just after the allowance reset). GitHub starts
-    # schedules late and a run can stop early; a start with nothing to do ends in about a minute.
-    - cron: '20 1-23/2 * * *'
+    # Every 30 minutes (owner 2026-12-03): GitHub starts schedules late and a run can stop early.
+    # A start while a run is going waits for it; a start with nothing to do ends in about a minute.
+    - cron: '5,35 * * * *'
   workflow_dispatch:
     inputs:
       mode:
