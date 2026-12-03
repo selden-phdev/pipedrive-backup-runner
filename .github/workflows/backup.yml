@@ -1,0 +1,58 @@
+# Daily backup run. This project is public, so the job prints numbers only:
+# the copy program's own output stays in files on the runner and is discarded with it.
+name: backup
+on:
+  schedule:
+    - cron: '20 5 * * *'    # 21:20 Pacific standard time, after the daily allowance reset at 21:00
+    - cron: '50 11 * * *'   # goes on where the first run stopped, if that run reached the job time limit
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'run = the daily copy; check = a rolled-back test of 5 files'
+        type: choice
+        options: [run, check]
+        default: run
+permissions: {}
+concurrency:
+  group: backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: get the copy program
+        run: |
+          git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY" src
+          pip install --quiet "psycopg[binary]==3.3.4" "requests==2.32.2"
+      - name: copy
+        working-directory: src/projects/pipedrive-backup
+        env:
+          MODE: ${{ inputs.mode || 'run' }}
+          PIPEDRIVE_API_TOKEN: ${{ secrets.PIPEDRIVE_API_TOKEN }}
+          PIPEDRIVE_DOMAIN: ${{ secrets.PIPEDRIVE_DOMAIN }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_URL_RW: ${{ secrets.SUPABASE_DB_URL_RW }}
+          SUPABASE_S3_ENDPOINT: ${{ secrets.SUPABASE_S3_ENDPOINT }}
+          SUPABASE_S3_REGION: ${{ secrets.SUPABASE_S3_REGION }}
+          SUPABASE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
+          SUPABASE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
+        run: |
+          mkdir -p logs
+          if [ "$MODE" = check ]; then
+            python3 -u scripts/backup_pipedrive_files.py --self-test > logs/chain_selftest.out 2>&1; code=$?
+            if [ $code -eq 0 ]; then
+              python3 -u scripts/backup_pipedrive_files.py --what files --rehearse --limit 5 --workers 5 > logs/chain_check.out 2>&1; code=$?
+            fi
+          else
+            PY=python3 timeout 340m bash sandbox/run_chain.sh > logs/chain.out 2>&1; code=$?
+          fi
+          # Numbers and fixed words only: nothing else from the logs reaches this public page.
+          grep -ohE "^[0-9-]+ [0-9:]+ [a-z]+ attempt [0-9]+ exit [0-9]+|DAY DONE at [a-z]+|CHAIN STOPPED at [a-z]+|CHAIN DONE" logs/chain.out 2>/dev/null | tail -n 30
+          for f in logs/chain_*.out; do
+            echo "== $(basename "$f")"
+            grep -oE "[0-9]+/[0-9]+ last|'stored': [0-9]+, 'gone': [0-9]+, 'failed': [0-9]+|budget [0-9]+|budget left [0-9]+|STOPPED: [A-Za-z ]+|under the floor|database [0-9]+ MB|REHEARSE|ROLLED BACK|self-test [a-z]+|Error\b" "$f" | tail -n 8
+          done
+          echo "exit code $code"
+          if [ $code -eq 124 ]; then echo "time limit reached; the next run goes on from here"; exit 0; fi
+          exit $code

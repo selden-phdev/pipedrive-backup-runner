@@ -1,0 +1,25 @@
+#!/bin/bash
+# Runs the four backup steps in the ruled order (note comments last, owner 2026-12-01), each to completion (the owner's yes: records 2026-11-23,
+# the other three 2026-11-27). Run from the project folder: bash sandbox/run_chain.sh
+# A step that stops on the daily allowance ends the run; owner starts the next run by saying so (2026-11-27).
+# Finished steps cost almost nothing to pass through again.
+# A dropped database connection (the VM slept) retries in 2 minutes. Anything else stops the chain.
+PY=${PY:-python3}
+step() {  # $1 = label, rest = command
+  label=$1; shift
+  for i in $(seq 1 400); do
+    "$@" > "logs/chain_$label.out" 2>&1; code=$?
+    echo "$(date '+%m-%d %H:%M') $label attempt $i exit $code: $(tail -n 1 "logs/chain_$label.out")"
+    if grep -q "under the floor" "logs/chain_$label.out"; then
+      echo "DAY DONE at $label: allowance spent, run again after the next reset"; exit 0
+    elif grep -q "OperationalError" "logs/chain_$label.out"; then sleep 120
+    elif [ $code -eq 0 ]; then return 0
+    else echo "CHAIN STOPPED at $label"; exit 1; fi
+  done
+}
+step records  $PY -u scripts/backup_pipedrive.py --apply --skip note_comments,filter,filter_ids
+$PY -u scripts/backup_pipedrive_files.py --what mail > logs/chain_mail_dryrun.out 2>&1
+step mail     $PY -u scripts/backup_pipedrive_files.py --what mail --apply --workers 40
+step files    $PY -u scripts/backup_pipedrive_files.py --what files --apply --workers 40
+step comments $PY -u scripts/backup_pipedrive.py --apply --only note_comments
+echo "$(date '+%m-%d %H:%M') CHAIN DONE"
