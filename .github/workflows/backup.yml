@@ -38,6 +38,7 @@ jobs:
           SUPABASE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
           SUPABASE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
         run: |
+          set +e   # a stopped copy must still reach the summary lines below
           mkdir -p logs
           if [ "$MODE" = check ]; then
             python3 -u scripts/backup_pipedrive_files.py --self-test > logs/chain_selftest.out 2>&1; code=$?
