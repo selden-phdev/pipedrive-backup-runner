@@ -11,6 +11,9 @@ step() {  # $1 = label, rest = command
     "$@" > "logs/chain_$label.out" 2>&1; code=$?
     echo "$(date '+%m-%d %H:%M') $label attempt $i exit $code: $(tail -n 1 "logs/chain_$label.out")"
     if grep -q "under the floor" "logs/chain_$label.out"; then
+      # a refused read can stop a step while most of the day's allowance is left: that is not a spent day
+      left=$(grep -o "budget left [0-9]*" "logs/chain_$label.out" | tail -n 1 | grep -o "[0-9]*$")
+      if [ "${left:-0}" -gt 40000 ]; then echo "refused with allowance left ($left), retry in 5 minutes"; sleep ${RETRY_WAIT:-300}; continue; fi
       echo "DAY DONE at $label: allowance spent, run again after the next reset"; exit 0
     elif grep -q "OperationalError" "logs/chain_$label.out"; then sleep 120
     elif [ $code -eq 0 ]; then return 0

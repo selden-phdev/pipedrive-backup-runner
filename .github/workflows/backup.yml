@@ -3,8 +3,9 @@
 name: backup
 on:
   schedule:
-    - cron: '20 5 * * *'    # 21:20 Pacific standard time, after the daily allowance reset at 21:00
-    - cron: '50 11 * * *'   # goes on where the first run stopped, if that run reached the job time limit
+    # Every 2 hours (05:20 UTC = 21:20 Pacific standard time, just after the allowance reset). GitHub starts
+    # schedules late and a run can stop early; a start with nothing to do ends in about a minute.
+    - cron: '20 1-23/2 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -49,7 +50,7 @@ jobs:
             PY=python3 timeout 340m bash sandbox/run_chain.sh > logs/chain.out 2>&1; code=$?
           fi
           # Numbers and fixed words only: nothing else from the logs reaches this public page.
-          grep -ohE "^[0-9-]+ [0-9:]+ [a-z]+ attempt [0-9]+ exit [0-9]+|DAY DONE at [a-z]+|CHAIN STOPPED at [a-z]+|CHAIN DONE" logs/chain.out 2>/dev/null | tail -n 30
+          grep -ohE "^[0-9-]+ [0-9:]+ [a-z]+ attempt [0-9]+ exit [0-9]+|DAY DONE at [a-z]+|refused with allowance left \([0-9]+\)|CHAIN STOPPED at [a-z]+|CHAIN DONE" logs/chain.out 2>/dev/null | tail -n 30
           for f in logs/chain_*.out; do
             echo "== $(basename "$f")"
             grep -oE "[0-9]+/[0-9]+ last|'stored': [0-9]+, 'gone': [0-9]+, 'failed': [0-9]+|budget [0-9]+|budget left [0-9]+|STOPPED: [A-Za-z0-9 ,:()]+|under the floor|database [0-9]+ MB|REHEARSE|ROLLED BACK|self-test [a-z]+|Error\b" "$f" | tail -n 8
