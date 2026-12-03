@@ -47,7 +47,7 @@ jobs:
               python3 -u scripts/backup_pipedrive_files.py --what files --rehearse --limit 5 --workers 5 > logs/chain_check.out 2>&1; code=$?
             fi
           else
-            PY=python3 timeout 340m bash sandbox/run_chain.sh > logs/chain.out 2>&1; code=$?
+            WORKERS=20 PY=python3 timeout 340m bash sandbox/run_chain.sh > logs/chain.out 2>&1; code=$?
           fi
           # Numbers and fixed words only: nothing else from the logs reaches this public page.
           grep -ohE "^[0-9-]+ [0-9:]+ [a-z]+ attempt [0-9]+ exit [0-9]+|DAY DONE at [a-z]+|refused with allowance left \([0-9]+\)|CHAIN STOPPED at [a-z]+|CHAIN DONE" logs/chain.out 2>/dev/null | tail -n 30

@@ -22,7 +22,7 @@ step() {  # $1 = label, rest = command
 }
 step records  $PY -u scripts/backup_pipedrive.py --apply --skip note_comments,filter,filter_ids
 $PY -u scripts/backup_pipedrive_files.py --what mail > logs/chain_mail_dryrun.out 2>&1
-step mail     $PY -u scripts/backup_pipedrive_files.py --what mail --apply --workers 40
-step files    $PY -u scripts/backup_pipedrive_files.py --what files --apply --workers 40
+step mail     $PY -u scripts/backup_pipedrive_files.py --what mail --apply --workers ${WORKERS:-40}
+step files    $PY -u scripts/backup_pipedrive_files.py --what files --apply --workers ${WORKERS:-40}
 step comments $PY -u scripts/backup_pipedrive.py --apply --only note_comments
 echo "$(date '+%m-%d %H:%M') CHAIN DONE"
