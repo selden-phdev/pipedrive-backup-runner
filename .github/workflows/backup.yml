@@ -13,6 +13,9 @@ on:
         type: choice
         options: [run, check]
         default: run
+      wait:
+        description: 'minutes to wait before starting the next run'
+        default: '25'
 permissions:
   actions: write   # only so a run can start the next run (GitHub's own timer made no start in 19 hours, 2026-12-03)
 concurrency:
@@ -65,8 +68,9 @@ jobs:
         if: ${{ always() && (inputs.mode || 'run') == 'run' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          WAIT: ${{ inputs.wait || '25' }}
         run: |
-          if [ $(( $(date +%s) - T0 )) -lt 19000 ]; then sleep 1500; fi
+          if [ $(( $(date +%s) - T0 )) -lt 19000 ]; then sleep "$(( WAIT * 60 ))"; fi
           waiting=$(gh run list -R "$GITHUB_REPOSITORY" --workflow backup --status queued --json databaseId --jq length)
           pending=$(gh run list -R "$GITHUB_REPOSITORY" --workflow backup --status pending --json databaseId --jq length)
           if [ "$waiting" = 0 ] && [ "$pending" = 0 ]; then gh workflow run backup -R "$GITHUB_REPOSITORY" -f mode=run; else echo "a next run already waits"; fi
