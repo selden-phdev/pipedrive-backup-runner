@@ -13,17 +13,19 @@ on:
         type: choice
         options: [run, check]
         default: run
-permissions: {}
+permissions:
+  actions: write   # only so a run can start the next run (GitHub's own timer made no start in 19 hours, 2026-12-03)
 concurrency:
   group: backup
   cancel-in-progress: false
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 358
     steps:
       - name: get the copy program
         run: |
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
           git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY" src
           pip install --quiet "psycopg[binary]==3.3.4" "requests==2.32.2"
       - name: copy
@@ -58,3 +60,13 @@ jobs:
           echo "exit code $code"
           if [ $code -eq 124 ]; then echo "time limit reached; the next run goes on from here"; exit 0; fi
           exit $code
+      - name: start the next run
+        # The relay that replaces the timer: wait 25 minutes, then start one more run, unless one already waits.
+        if: ${{ always() && (inputs.mode || 'run') == 'run' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ $(( $(date +%s) - T0 )) -lt 19000 ]; then sleep 1500; fi
+          waiting=$(gh run list -R "$GITHUB_REPOSITORY" --workflow backup --status queued --json databaseId --jq length)
+          pending=$(gh run list -R "$GITHUB_REPOSITORY" --workflow backup --status pending --json databaseId --jq length)
+          if [ "$waiting" = 0 ] && [ "$pending" = 0 ]; then gh workflow run backup -R "$GITHUB_REPOSITORY" -f mode=run; else echo "a next run already waits"; fi
