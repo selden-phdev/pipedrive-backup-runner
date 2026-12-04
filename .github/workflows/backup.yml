@@ -52,11 +52,20 @@ jobs:
               python3 -u scripts/backup_pipedrive_files.py --what files --rehearse --limit 5 --workers 5 > logs/chain_check.out 2>&1; code=$?
             fi
           else
-            WORKERS=20 PY=python3 timeout 340m bash sandbox/run_chain.sh > logs/chain.out 2>&1; code=$?
+            # One cheap read first. With the day's allowance spent, start nothing: each idle start of the
+            # copy cost about 1,800 units of the reserve that is kept for the account's other work.
+            left=$(python3 -c "import os,requests;h=os.environ['PIPEDRIVE_DOMAIN'].strip().rstrip('/').replace('https://','').replace('http://','');h=h if '.' in h else h+'.pipedrive.com';r=requests.get(f'https://{h}/api/v1/currencies',headers={'x-api-token':os.environ['PIPEDRIVE_API_TOKEN']},timeout=30);print(r.headers.get('x-daily-ratelimit-token-remaining','0') if r.status_code==200 else 0)" 2>/dev/null)
+            if [ -n "$left" ] && [ "$left" -lt 25000 ]; then
+              echo "allowance spent ($left): nothing started"; echo "SPENT=1" >> "$GITHUB_ENV"; code=0
+            else
+              WORKERS=20 PY=python3 timeout 340m bash sandbox/run_chain.sh > logs/chain.out 2>&1; code=$?
+              if grep -q "DAY DONE" logs/chain.out; then echo "SPENT=1" >> "$GITHUB_ENV"; fi
+            fi
           fi
           # Numbers and fixed words only: nothing else from the logs reaches this public page.
           grep -ohE "^[0-9-]+ [0-9:]+ [a-z]+ attempt [0-9]+ exit [0-9]+|DAY DONE at [a-z]+|refused with allowance left \([0-9]+\)|CHAIN STOPPED at [a-z]+|CHAIN DONE" logs/chain.out 2>/dev/null | tail -n 30
           for f in logs/chain_*.out; do
+            [ -e "$f" ] || continue
             echo "== $(basename "$f")"
             grep -oE "[0-9]+/[0-9]+ last|'stored': [0-9]+, 'gone': [0-9]+, 'failed': [0-9]+|budget [0-9]+|budget left [0-9]+|STOPPED: [A-Za-z0-9 ,:()]+|under the floor|database [0-9]+ MB|REHEARSE|ROLLED BACK|self-test [a-z]+|Error\b" "$f" | tail -n 8
           done
@@ -64,13 +73,24 @@ jobs:
           if [ $code -eq 124 ]; then echo "time limit reached; the next run goes on from here"; exit 0; fi
           exit $code
       - name: start the next run
-        # The relay that replaces the timer: wait 25 minutes, then start one more run, unless one already waits.
+        # The relay that replaces the timer: wait, then start one more run, unless one already waits.
         if: ${{ always() && (inputs.mode || 'run') == 'run' }}
         env:
           GH_TOKEN: ${{ github.token }}
           WAIT: ${{ inputs.wait || '25' }}
         run: |
-          if [ $(( $(date +%s) - T0 )) -lt 19000 ]; then sleep "$(( WAIT * 60 ))"; fi
+          w=$(( WAIT * 60 ))
+          if [ "$SPENT" = 1 ] && [ "$WAIT" != 0 ]; then
+            # Day's allowance spent: wait for the reset at 05:00 UTC (21:00 Pacific standard time), in hops of at
+            # most 5.5 hours. Just after that hour with the allowance still spent, look again in 5 minutes.
+            w=$(( (86400 + 5*3600 + 120 - $(date -u +%s) % 86400) % 86400 ))
+            if [ $w -gt 84600 ]; then w=300; fi
+            if [ $w -gt 19800 ]; then w=19800; fi
+          fi
+          cap=$(( 21000 - ($(date +%s) - T0) ))   # the job itself ends at 358 minutes
+          if [ $w -gt $cap ]; then w=$cap; fi
+          echo "next run in $w seconds"
+          if [ $w -gt 0 ]; then sleep $w; fi
           waiting=$(gh run list -R "$GITHUB_REPOSITORY" --workflow backup --status queued --json databaseId --jq length)
           pending=$(gh run list -R "$GITHUB_REPOSITORY" --workflow backup --status pending --json databaseId --jq length)
           if [ "$waiting" = 0 ] && [ "$pending" = 0 ]; then gh workflow run backup -R "$GITHUB_REPOSITORY" -f mode=run; else echo "a next run already waits"; fi
