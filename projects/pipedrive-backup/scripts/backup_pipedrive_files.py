@@ -10,7 +10,8 @@ Dry run by default: reads the table only, prints counts, calls nothing.
   python scripts\\backup_pipedrive_files.py --self-test                         # offline
 
 Order (owner 2026-11-26): mail newest add_time first. Files: 1 no mail message and not embedded, 2 mail
-attachments not embedded, 3 embedded images (inline_flag true) last; each newest add_time first.
+attachments not embedded, 3 embedded images (inline_flag true), 4 files of a refused mail message last (owner
+2026-12-06); each newest add_time first.
 Files Pipedrive holds only as a link (remote_location not 's3', no size) are counted and not downloaded.
 --limit cuts the ordered list before already-stored ids are skipped (as in the records loader).
 
@@ -230,18 +231,19 @@ def mail_items(conn):
     return items
 
 
-def file_group(has_mail, inline, loc):
-    """1 plain attachment, 2 mail attachment, 3 embedded image (last); None = held only as a link."""
+def file_group(has_mail, inline, loc, refused=False):
+    """1 plain attachment, 2 mail attachment, 3 embedded image, 4 file of a mail message Pipedrive refused
+    (owner 2026-12-06: last, these were gone 8,706 times of 8,707); None = held only as a link."""
     if loc != "s3":
         return None
-    return 3 if inline else 2 if has_mail else 1
+    return 4 if refused else 3 if inline else 2 if has_mail else 1
 
 
 def order_files(rows):
-    """rows: (id, add_time, size, has_mail, inline, loc) -> ([(id, add_time, size, group)] in ruled order, links)."""
+    """rows: (id, add_time, size, has_mail, inline, loc, refused) -> ([(id, add_time, size, group)] in ruled order, links)."""
     out, links = [], 0
-    for i, at, size, has_mail, inline, loc in rows:
-        g = file_group(has_mail, inline, loc)
+    for i, at, size, has_mail, inline, loc, refused in rows:
+        g = file_group(has_mail, inline, loc, refused)
         if g is None:
             links += 1
         else:
@@ -254,7 +256,9 @@ def file_items(conn):
     with conn.cursor() as cur:
         cur.execute(f"""select pipedrive_id, data->>'add_time', (data->>'file_size')::bigint,
                                data->>'mail_message_id' is not null, (data->>'inline_flag')::boolean,
-                               data->>'remote_location'
+                               data->>'remote_location',
+                               data->>'mail_message_id' in (select pipedrive_id::text from {TABLE}
+                                                            where object_type = '_gone:mail_body')
                         from {TABLE} where object_type = 'file'""")
         items, links = order_files(cur.fetchall())
     log(f"files held only as a link (not downloaded): {links}")
@@ -375,13 +379,15 @@ def self_test():
     assert h["authorization"].endswith("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"), \
         h["authorization"]
 
-    # order: group 1, 2, 3; newest first inside; links left out; inline wins over "no mail message"
-    rows = [("1", "2020-01-01 00:00:00", 5, False, False, "s3"), ("2", "2026-01-01 00:00:00", 5, True, True, "s3"),
-            ("3", "2025-01-01 00:00:00", 5, True, False, "s3"), ("4", "2026-06-01 00:00:00", 5, False, False, "s3"),
-            ("5", "2024-01-01 00:00:00", None, False, True, "url"), ("6", "2021-01-01 00:00:00", 5, False, True, "s3"),
-            ("7", "2026-01-01 00:00:00", 5, True, True, "s3")]
+    # order: group 1, 2, 3, 4; newest first inside; links left out; inline wins over "no mail message";
+    # a file of a refused mail message goes last whatever else it is
+    rows = [("1", "2020-01-01 00:00:00", 5, False, False, "s3", None), ("2", "2026-01-01 00:00:00", 5, True, True, "s3", False),
+            ("3", "2025-01-01 00:00:00", 5, True, False, "s3", False), ("4", "2026-06-01 00:00:00", 5, False, False, "s3", None),
+            ("5", "2024-01-01 00:00:00", None, False, True, "url", None), ("6", "2021-01-01 00:00:00", 5, False, True, "s3", None),
+            ("7", "2026-01-01 00:00:00", 5, True, True, "s3", False), ("8", "2026-11-01 00:00:00", 5, True, False, "s3", True),
+            ("9", "2026-12-01 00:00:00", 5, True, True, "s3", True)]
     items, links = order_files(rows)
-    assert [i[0] for i in items] == ["4", "1", "3", "7", "2", "6"] and links == 1, items
+    assert [i[0] for i in items] == ["4", "1", "3", "7", "2", "6", "9", "8"] and links == 1, items
     # mail id extraction from both shapes; junk is unrecognised
     assert pick_mail("object", "mailMessage", None, None, "11", "2026-01-01") == ("11", "2026-01-01")
     assert pick_mail("object", None, "12", "2025-01-01", None, None) == ("12", "2025-01-01")
