@@ -17,6 +17,9 @@ step() {  # $1 = label, rest = command
       echo "DAY DONE at $label: allowance spent, run again after the next reset"; exit 0
     elif grep -q "OperationalError" "logs/chain_$label.out"; then sleep 120
     elif [ $code -eq 0 ]; then return 0
+    # a finished pass that left failed items (425 files whose contents the storage host refuses, every night since
+    # 2026-12-09) must not hold the next step: this held note comments for 2.5 days, 2026-12-11 to 12-14
+    elif [ $code -eq 1 ] && grep -q "INCOMPLETE" "logs/chain_$label.out"; then echo "$label left failed items, next step"; return 0
     else echo "CHAIN STOPPED at $label"; exit 1; fi
   done
 }
